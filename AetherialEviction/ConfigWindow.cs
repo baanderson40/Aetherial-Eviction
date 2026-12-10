@@ -52,6 +52,12 @@ internal sealed class ConfigWindow : Window, IDisposable
             ImGui.EndTabItem();
         }
 
+        if (ImGui.BeginTabItem("AutoLogin"))
+        {
+            DrawAutoLoginTab();
+            ImGui.EndTabItem();
+        }
+
         ImGui.EndTabBar();
     }
 
@@ -243,5 +249,42 @@ internal sealed class ConfigWindow : Window, IDisposable
             _plugin.CharacterFolderService.ScanCurrentSelection();
 
         ImGui.TextWrapped(_plugin.CharacterFolderService.Status);
+    }
+
+    private void DrawAutoLoginTab()
+    {
+        var autoLogin = _plugin.AutoLoginService;
+        var enabled = _configuration.AutoLoginEnabled;
+        if (ImGui.Checkbox("Enable AutoLogin", ref enabled))
+        {
+            _configuration.AutoLoginEnabled = enabled;
+            _configuration.Save();
+            autoLogin.OnEnabledChanged();
+        }
+
+        var loginOnStartup = _configuration.AutoLoginOnStartup;
+        ImGui.BeginDisabled(!enabled);
+        if (ImGui.Checkbox("Log in automatically at game startup", ref loginOnStartup))
+        {
+            _configuration.AutoLoginOnStartup = loginOnStartup;
+            _configuration.Save();
+        }
+        ImGui.EndDisabled();
+
+        ImGui.TextWrapped("Reconnects after a recognized disconnect. Startup login uses the last saved character once per game launch. Use Reconnect now for a manual test.");
+        ImGui.TextWrapped(autoLogin.SavedTarget);
+
+        ImGui.BeginDisabled(!enabled || !autoLogin.CanReconnect);
+        if (ImGui.Button("Reconnect now"))
+            autoLogin.RequestReconnect();
+        ImGui.EndDisabled();
+
+        ImGui.SameLine();
+        ImGui.BeginDisabled(!autoLogin.IsRunning);
+        if (ImGui.Button("Cancel"))
+            autoLogin.RequestCancel();
+        ImGui.EndDisabled();
+
+        ImGui.TextWrapped(autoLogin.Status);
     }
 }

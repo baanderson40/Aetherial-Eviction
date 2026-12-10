@@ -32,6 +32,12 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool CharacterFolderMarkersEnabled { get; set; } = true;
 
+    public bool AutoLoginEnabled { get; set; }
+
+    public bool AutoLoginOnStartup { get; set; }
+
+    public AutoLoginCharacter? LastAutoLoginCharacter { get; set; }
+
     public SavedWindowPlacement? WindowPlacement { get; set; }
 
     [NonSerialized]
@@ -47,6 +53,9 @@ public sealed class Configuration : IPluginConfiguration
         _pluginInterface?.SavePluginConfig(this);
     }
 }
+
+[Serializable]
+public sealed record AutoLoginCharacter(ulong ContentId, string Name, uint HomeWorldId, uint CurrentWorldId);
 
 [Serializable]
 public sealed class SavedWindowPlacement

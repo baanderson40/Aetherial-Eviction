@@ -38,6 +38,15 @@ public sealed class Plugin : IDalamudPlugin
     internal static IObjectTable ObjectTable { get; private set; } = null!;
 
     [PluginService]
+    internal static IPlayerState PlayerState { get; private set; } = null!;
+
+    [PluginService]
+    internal static IDataManager DataManager { get; private set; } = null!;
+
+    [PluginService]
+    internal static IGameGui GameGui { get; private set; } = null!;
+
+    [PluginService]
     internal static ICondition Condition { get; private set; } = null!;
 
     [PluginService]
@@ -55,6 +64,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly BackgroundRenderGateService _backgroundRenderGateService;
     private readonly WindowPlacementService _windowPlacementService;
     private readonly CharacterFolderService _characterFolderService;
+    private readonly AutoLoginService _autoLoginService;
     private DateTime _nextCheckUtc = DateTime.MinValue;
     private DateTime _nextWindowAutoLoadAttemptUtc = DateTime.MinValue;
     private DateTime _lastTrimUtc = DateTime.MinValue;
@@ -73,6 +83,7 @@ public sealed class Plugin : IDalamudPlugin
         _backgroundRenderGateService = new BackgroundRenderGateService();
         _windowPlacementService = new WindowPlacementService();
         _characterFolderService = new CharacterFolderService(_configuration, Log);
+        _autoLoginService = new AutoLoginService(_configuration, PluginInterface.Reason.HasFlag(PluginLoadReason.Boot));
         _configWindow = new ConfigWindow(this, _configuration);
         _windowSystem.AddWindow(_configWindow);
 
@@ -89,6 +100,8 @@ public sealed class Plugin : IDalamudPlugin
         });
         Framework.Update += OnFrameworkUpdate;
         ClientState.Login += OnLogin;
+        ClientState.Logout += _autoLoginService.OnLogout;
+        ClientState.TerritoryChanged += _autoLoginService.OnTerritoryChanged;
         AddonLifecycle.RegisterListener(AddonEvent.PostSetup, "_CharaSelectListMenu", OnCharacterSelectListUpdated);
         AddonLifecycle.RegisterListener(AddonEvent.PostRequestedUpdate, "_CharaSelectListMenu", OnCharacterSelectListUpdated);
         AddonLifecycle.RegisterListener(AddonEvent.PostRefresh, "_CharaSelectListMenu", OnCharacterSelectListUpdated);
@@ -103,6 +116,9 @@ public sealed class Plugin : IDalamudPlugin
     {
         Framework.Update -= OnFrameworkUpdate;
         ClientState.Login -= OnLogin;
+        ClientState.Logout -= _autoLoginService.OnLogout;
+        ClientState.TerritoryChanged -= _autoLoginService.OnTerritoryChanged;
+        _autoLoginService.Cancel();
         AddonLifecycle.UnregisterListener(AddonEvent.PostSetup, "_CharaSelectListMenu", OnCharacterSelectListUpdated);
         AddonLifecycle.UnregisterListener(AddonEvent.PostRequestedUpdate, "_CharaSelectListMenu", OnCharacterSelectListUpdated);
         AddonLifecycle.UnregisterListener(AddonEvent.PostRefresh, "_CharaSelectListMenu", OnCharacterSelectListUpdated);
@@ -142,9 +158,11 @@ public sealed class Plugin : IDalamudPlugin
     internal BackgroundRenderGateService BackgroundRenderGateService => _backgroundRenderGateService;
     internal WindowPlacementService WindowPlacementService => _windowPlacementService;
     internal CharacterFolderService CharacterFolderService => _characterFolderService;
+    internal AutoLoginService AutoLoginService => _autoLoginService;
 
     private void OnLogin()
     {
+        _autoLoginService.OnLogin();
         _characterFolderService.ScanLoggedInCharacter();
     }
 
@@ -314,6 +332,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnFrameworkUpdate(IFramework _)
     {
+        _autoLoginService.Update();
         _backgroundRenderGateService.Update();
 
         var now = DateTime.UtcNow;
