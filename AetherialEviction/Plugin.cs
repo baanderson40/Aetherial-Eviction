@@ -83,7 +83,11 @@ public sealed class Plugin : IDalamudPlugin
         _backgroundRenderGateService = new BackgroundRenderGateService();
         _windowPlacementService = new WindowPlacementService();
         _characterFolderService = new CharacterFolderService(_configuration, Log);
-        _autoLoginService = new AutoLoginService(_configuration, PluginInterface.Reason.HasFlag(PluginLoadReason.Boot));
+        _autoLoginService = new AutoLoginService(
+            _configuration,
+            PluginInterface.Reason.HasFlag(PluginLoadReason.Boot),
+            OpenAutoLoginWindowForReconnect,
+            CloseAutoLoginWindowAfterReconnect);
         _configWindow = new ConfigWindow(this, _configuration);
         _windowSystem.AddWindow(_configWindow);
 
@@ -159,6 +163,19 @@ public sealed class Plugin : IDalamudPlugin
     internal WindowPlacementService WindowPlacementService => _windowPlacementService;
     internal CharacterFolderService CharacterFolderService => _characterFolderService;
     internal AutoLoginService AutoLoginService => _autoLoginService;
+
+    private bool OpenAutoLoginWindowForReconnect()
+    {
+        var wasOpen = _configWindow.IsOpen;
+        _configWindow.SelectAutoLoginTab();
+        _configWindow.IsOpen = true;
+        return !wasOpen;
+    }
+
+    private void CloseAutoLoginWindowAfterReconnect()
+    {
+        _configWindow.IsOpen = false;
+    }
 
     private void OnLogin()
     {

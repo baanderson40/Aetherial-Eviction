@@ -8,6 +8,7 @@ internal sealed class ConfigWindow : Window, IDisposable
 {
     private readonly Plugin _plugin;
     private readonly Configuration _configuration;
+    private bool _selectAutoLoginTab;
 
     public ConfigWindow(Plugin plugin, Configuration configuration)
         : base("Aetherial Eviction")
@@ -52,8 +53,10 @@ internal sealed class ConfigWindow : Window, IDisposable
             ImGui.EndTabItem();
         }
 
-        if (ImGui.BeginTabItem("AutoLogin"))
+        var autoLoginTabFlags = _selectAutoLoginTab ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+        if (ImGui.BeginTabItem("AutoLogin", autoLoginTabFlags))
         {
+            _selectAutoLoginTab = false;
             DrawAutoLoginTab();
             ImGui.EndTabItem();
         }
@@ -286,5 +289,10 @@ internal sealed class ConfigWindow : Window, IDisposable
         ImGui.EndDisabled();
 
         ImGui.TextWrapped(autoLogin.Status);
+    }
+
+    internal void SelectAutoLoginTab()
+    {
+        _selectAutoLoginTab = true;
     }
 }

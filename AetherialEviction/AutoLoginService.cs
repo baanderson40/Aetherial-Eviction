@@ -8,7 +8,7 @@ using Lumina.Excel.Sheets;
 
 namespace AetherialEviction;
 
-internal sealed unsafe class AutoLoginService(Configuration configuration, bool bootLoad)
+internal sealed unsafe class AutoLoginService(Configuration configuration, bool bootLoad, Func<bool> showAutoLoginWindow, System.Action closeAutoLoginWindow)
 {
     private const int LobbyTimeoutMs = 45_000;
     private const int LoginTimeoutMs = 300_000;
@@ -17,7 +17,7 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
     private static readonly string[] LoginPromptPhrases =
         ["log in", "logging in", "last logged out", "でログインします", "環境で最後にログ", "einloggen", "eingeloggt", "se connecter", "connecter avec", "dernière connexion"];
 
-    private enum Step { Lobby, ReturningToTitle, DataCenterMenu, CharacterList, WorldMenu, WorldListLoading, Confirmation, Login, LoginQueue }
+    private enum Step { Lobby, ReturningToTitle, DataCenterMenu, CharacterList, WorldMenu, WorldListLoading, Confirmation, Login, LoginQueue, RetryWait }
     private enum Request { None, Reconnect, Cancel }
 
     private sealed class Attempt(AutoLoginCharacter character, World world, WorldDCGroupType dataCenter, int? disconnectCode)
@@ -29,9 +29,9 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
         public int? DisconnectCode { get; } = disconnectCode;
         public Step Step { get; set; }
         public long Deadline { get; set; } = Environment.TickCount64 + LobbyTimeoutMs;
-        public long AttemptDeadline { get; set; } = Environment.TickCount64 + 720_000;
+        public long RetryAt { get; set; }
+        public long RetryCount { get; set; }
         public long NextAction { get; set; }
-        public int DialogClicks { get; set; }
         public bool SelectedDataCenter { get; set; }
         public bool SelectedWorld { get; set; }
         public bool LoginObserved { get; set; }
@@ -41,6 +41,7 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
     private Attempt? _attempt;
     private int _request;
     private int? _pendingDisconnect;
+    private bool _closeWindowOnSuccess;
     private bool _startupPending = bootLoad && configuration.AutoLoginEnabled && configuration.AutoLoginOnStartup &&
                                    configuration.LastAutoLoginCharacter is { ContentId: > 0 };
     private bool _sessionCaptured;
@@ -84,8 +85,6 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
         if (_attempt is { } attempt)
         {
             attempt.LoginObserved = true;
-            if (attempt.Step == Step.LoginQueue)
-                attempt.AttemptDeadline = Environment.TickCount64 + LoginTimeoutMs;
             MoveTo(attempt, Step.Login, "Login reported; verifying the loaded character.");
         }
 
@@ -148,7 +147,12 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
             var now = Environment.TickCount64;
             if (_attempt is { } attempt)
             {
-                if (attempt.Step != Step.LoginQueue && (now >= attempt.Deadline || now >= attempt.AttemptDeadline))
+                if (attempt.Step == Step.RetryWait)
+                {
+                    if (now >= attempt.RetryAt && VisibleAddon("Dialogue") == null)
+                        ResumeRetry(attempt);
+                }
+                else if (attempt.Step != Step.LoginQueue && now >= attempt.Deadline)
                     Stop($"Reconnect timed out: {Status}");
                 else if (attempt.LoginObserved)
                     VerifyLogin(attempt);
@@ -236,6 +240,7 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
         }
 
         _attempt = new Attempt(character, world, dc, code);
+        _closeWindowOnSuccess |= showAutoLoginWindow();
         var trigger = startup ? "Startup login" : code is { } error ? $"Disconnect {error}" : "Manual reconnect";
         Report($"{trigger}: {world.Name.ExtractText()} → {dc.Name.ExtractText()} (DC #{dc.RowId}). Waiting for the lobby.");
     }
@@ -259,7 +264,6 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
 
             if (attempt.Step == Step.LoginQueue && selectOk == null && dialog == null)
             {
-                attempt.AttemptDeadline = Environment.TickCount64 + LoginTimeoutMs;
                 MoveTo(attempt, Step.Login, "Login queue closed; waiting for the game.", LoginTimeoutMs);
             }
         }
@@ -535,8 +539,9 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
                             TryResolveWorld(player.CurrentWorld.RowId, out _, out var dc) &&
                             dc.RowId == attempt.DataCenterId;
         Stop(correctTarget
-            ? $"Reconnected to {attempt.Character.Name} on {attempt.DataCenterName}."
-            : "Login completed, but the character or data center did not match the saved target.");
+                ? $"Reconnected to {attempt.Character.Name} on {attempt.DataCenterName}."
+                : "Login completed, but the character or data center did not match the saved target.",
+            closeWindow: correctTarget);
     }
 
     private void HandleDialogue(Attempt attempt, AtkUnitBase* addon)
@@ -544,8 +549,7 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
         if (!GenericHelpers.IsAddonReady(addon))
             return;
 
-        if (attempt.Step != Step.Lobby || attempt.DisconnectCode == null ||
-            attempt.DialogClicks >= 2 || !HasDisconnectCode(addon))
+        if (!TryGetDisconnectCode(addon, out var code, out var text))
         {
             Stop("Could not verify a recoverable disconnect dialog. Left it open for you.");
             return;
@@ -556,12 +560,13 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
             return;
 
         dialog.Ok();
-        attempt.DialogClicks++;
-        Report("Dismissed a recognized disconnect dialog. Waiting for the lobby.");
+        ScheduleRetry(attempt, code, text);
     }
 
-    private static bool HasDisconnectCode(AtkUnitBase* addon)
+    private static bool TryGetDisconnectCode(AtkUnitBase* addon, out int code, out string matchedText)
     {
+        code = 0;
+        matchedText = string.Empty;
         for (var i = 0; i < addon->UldManager.NodeListCount; i++)
         {
             var node = addon->UldManager.NodeList[i];
@@ -569,11 +574,58 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
                 continue;
 
             var text = ((AtkTextNode*)node)->NodeText.ToString();
-            if (Regex.IsMatch(text, @"(?<![0-9])9000[1267](?![0-9])"))
+            var match = Regex.Match(text, @"(?<![0-9])(90001|90002|90006|90007)(?![0-9])");
+            if (match.Success && int.TryParse(match.Groups[1].Value, out code))
+            {
+                matchedText = text.Trim();
                 return true;
+            }
         }
 
         return false;
+    }
+
+    private void ScheduleRetry(Attempt attempt, int code, string dialogText)
+    {
+        long[] backoffSeconds = [5, 10, 20, 40, 60];
+        attempt.RetryCount++;
+        var delaySeconds = backoffSeconds[(int)Math.Min(attempt.RetryCount - 1, backoffSeconds.Length - 1)];
+        attempt.RetryAt = Environment.TickCount64 + delaySeconds * 1000;
+        attempt.Step = Step.RetryWait;
+        attempt.Deadline = long.MaxValue;
+        attempt.SelectedDataCenter = false;
+        attempt.SelectedWorld = false;
+        attempt.WaitingForServiceAccount = false;
+        Report($"Recognized lobby server error {code}: {dialogText}. Retry {attempt.RetryCount} in {delaySeconds}s.");
+    }
+
+    private void ResumeRetry(Attempt attempt)
+    {
+        var now = Environment.TickCount64;
+        attempt.SelectedDataCenter = false;
+        attempt.SelectedWorld = false;
+        var lobby = AgentLobby.Instance();
+
+        if (VisibleAddon("TitleDCWorldMap") != null)
+        {
+            attempt.Step = Step.DataCenterMenu;
+        }
+        else if (VisibleAddon("_CharaSelectListMenu") != null && lobby != null &&
+                 lobby->DataCenter == attempt.DataCenterId)
+        {
+            attempt.Step = Step.CharacterList;
+            attempt.SelectedDataCenter = true;
+            attempt.SelectedWorld = lobby->WorldId == attempt.World.RowId;
+        }
+        else
+        {
+            attempt.Step = Step.Lobby;
+        }
+
+        attempt.Deadline = now + LobbyTimeoutMs;
+        attempt.NextAction = 0;
+        attempt.RetryAt = 0;
+        Report($"Retry {attempt.RetryCount}: resuming from {attempt.Step} for {attempt.DataCenterName}.");
     }
 
     private static bool IsDisconnect(int code) => code is 90001 or 90002 or 90006 or 90007;
@@ -601,10 +653,15 @@ internal sealed unsafe class AutoLoginService(Configuration configuration, bool 
         Report(status);
     }
 
-    private void Stop(string status)
+    private void Stop(string status, bool closeWindow = false)
     {
         _attempt = null;
         Report(status);
+        if (closeWindow && _closeWindowOnSuccess)
+        {
+            _closeWindowOnSuccess = false;
+            closeAutoLoginWindow();
+        }
     }
 
     private void Report(string status)
