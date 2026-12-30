@@ -1,14 +1,17 @@
 {
   "Author": "baanderson40",
   "Name": "Aetherial Eviction",
+  "InternalName": "AetherialEviction",
   "Punchline": "Reduce resource pressure across multiple FFXIV clients.",
-  "Description": "Safely trims the current FFXIV client's Windows working set, gates background rendering, and saves window placement.",
+  "Description": "Trims the FFXIV client's memory, stops background rendering, restores window placement, labels character config folders, and automatically logs back in after disconnects. Use /ae to open.",
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/baanderson40/Aetherial-Eviction",
+  "IconUrl": "https://raw.githubusercontent.com/baanderson40/Aetherial-Eviction/main/images/icon.png",
   "Tags": [
     "performance",
     "memory",
-    "utility"
+    "utility",
+    "login"
   ],
   "AcceptsFeedback": true,
   "FeedbackMessage": "Please report issues or suggestions via GitHub."

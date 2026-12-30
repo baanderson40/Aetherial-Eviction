@@ -1,5 +1,21 @@
+# Build output
+bin/
+obj/
+*.zip
+
+# IDE / user files
 .vs/
-**/bin/
-**/obj/
+.vscode/
+.idea/
 *.user
 *.suo
+*.DotSettings.user
+Properties/launchSettings.json
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Local notes / agent scratch (keep out of the public repo)
+ai_planning/
+*.local.md
