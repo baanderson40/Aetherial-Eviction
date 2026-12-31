@@ -32,6 +32,8 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool CharacterFolderMarkersEnabled { get; set; } = true;
 
+    public string Theme { get; set; } = UiTheme.BronzeId;
+
     public bool AutoLoginEnabled { get; set; }
 
     public bool AutoLoginOnStartup { get; set; }
