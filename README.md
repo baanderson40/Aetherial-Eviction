@@ -4,6 +4,10 @@
 
 Reduce resource pressure across multiple FFXIV clients.
 
+[![Latest version](https://img.shields.io/github/v/release/baanderson40/Aetherial-Eviction?style=for-the-badge&label=Latest%20version&color=E0455F)](https://github.com/baanderson40/Aetherial-Eviction/releases/latest)
+[![Total downloads](https://img.shields.io/github/downloads/baanderson40/Aetherial-Eviction/total?style=for-the-badge&label=Total%20downloads&color=E0455F)](https://github.com/baanderson40/Aetherial-Eviction/releases)
+[![Last release](https://img.shields.io/github/release-date/baanderson40/Aetherial-Eviction?style=for-the-badge&label=Last%20release&color=E0455F)](https://github.com/baanderson40/Aetherial-Eviction/releases/latest)
+
 ## Features
 
 - **Memory trimming:** trims the client's working set when it passes a threshold, skipping combat, loading and the active window.
@@ -16,7 +20,11 @@ Reduce resource pressure across multiple FFXIV clients.
 
 1. In game, open `/xlsettings` → **Experimental**.
 2. Under **Custom Plugin Repositories**, add:
-   `https://raw.githubusercontent.com/baanderson40/dalamud_plugins/main/repo.json`
+
+   ```
+   https://raw.githubusercontent.com/baanderson40/dalamud_plugins/main/repo.json
+   ```
+
 3. Save, then install **Aetherial Eviction** from `/xlplugins`.
 
 ## Requirements
